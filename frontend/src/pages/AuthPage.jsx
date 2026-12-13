@@ -38,7 +38,7 @@ export default function AuthPage({ mode }) {
     <div className="auth-screen">
       <form className="auth-card" onSubmit={submit}>
         <div className="brand brand-lg"><img src="/icon.svg" alt="" />모아</div>
-        <p className="muted">문서와 할 일을 한곳에 모아요.</p>
+        <p className="muted">문서와 할 일을 한곳에 모아요.22</p>
         {isSignup && (
           <label className="field">
             <span>이름</span>
