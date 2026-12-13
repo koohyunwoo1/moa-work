@@ -32,7 +32,9 @@ main() {
       exit 1
     fi
     sudo mkdir -p "$web_root"
-    sudo rsync -a --delete "$tmp/" "$web_root/"
+    # 임시 폴더는 권한이 700 이라 그대로 복사하면 Nginx 가 못 읽음 → 권한을 직접 지정
+    sudo rsync -rlt --delete --chmod=D755,F644 "$tmp/" "$web_root/"
+    sudo chmod 755 "$web_root"
   else
     echo "▶ 화면 파일을 받지 않아서 화면은 그대로 둡니다"
   fi
