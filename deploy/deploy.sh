@@ -23,9 +23,10 @@ main() {
 
   if [ ! -t 0 ]; then
     echo "▶ 화면 파일 교체"
-    local tmp
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
+    # 전역 변수로 둬야 스크립트가 끝날 때(EXIT) 정리 명령이 이 값을 볼 수 있다
+    TMP_WEB=$(mktemp -d)
+    trap 'rm -rf "${TMP_WEB:-}"' EXIT
+    local tmp=$TMP_WEB
     tar -xzf - -C "$tmp"
     if [ ! -f "$tmp/index.html" ]; then
       echo "✖ 받은 화면 파일에 index.html 이 없어요"
