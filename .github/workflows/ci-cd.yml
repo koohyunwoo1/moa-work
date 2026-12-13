@@ -1,0 +1,106 @@
+# 모아 CI/CD
+#  - PR / 푸시: 백엔드 테스트(메모리 DB), 화면 린트·빌드 (CI)
+#  - main 에 푸시되면: 검사 통과 후 화면 빌드 결과를 서버로 보내고 deploy/deploy.sh 실행 (CD)
+#    서버는 화면을 빌드하지 않는다 (메모리 1GB 절약)
+#
+# 필요한 설정 (GitHub 저장소 → Settings → Secrets and variables → Actions)
+#   Secrets:
+#     SSH_HOST         서버 공인 IP
+#     SSH_USER         ubuntu
+#     SSH_PRIVATE_KEY  모아 배포 전용 SSH 개인키 (deploy/README.md 'CI/CD' 참고)
+#     SSH_KNOWN_HOSTS  서버 호스트 키 한 줄
+#   Variables:
+#     DEPLOY_ENABLED   true  (서버 준비가 끝나면 설정. 없으면 검사만 하고 배포는 건너뜀)
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 검사 (테스트 / 린트 / 빌드)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+
+      - name: 백엔드 설치
+        working-directory: backend
+        run: npm ci
+
+      - name: 백엔드 테스트
+        working-directory: backend
+        run: npm test
+
+      - name: 화면 설치
+        working-directory: frontend
+        run: npm ci
+
+      - name: 화면 린트
+        working-directory: frontend
+        run: npm run lint
+
+      - name: 화면 빌드
+        working-directory: frontend
+        run: npm run build
+
+      - name: 화면 빌드 결과 보관 (배포용)
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: frontend/dist
+          retention-days: 3
+
+  deploy:
+    name: 서버 배포
+    needs: check
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: web
+
+      - name: 화면 파일 묶기
+        run: tar -czf web.tar.gz -C web .
+
+      - name: SSH 키 준비
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      # 배포 키는 서버에서 "deploy.sh 실행"만 할 수 있게 묶여 있다 (deploy/README.md)
+      - name: 서버로 보내고 deploy.sh 실행
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+              -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 \
+              "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
+              'cd ~/moa && bash deploy/deploy.sh' < web.tar.gz
+
+      - name: 키 삭제
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
